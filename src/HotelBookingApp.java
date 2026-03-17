@@ -1,51 +1,121 @@
-import java.util.LinkedList;
-import java.util.Queue;
+import java.util.*;
 
 /**
- * Reservation
- * <p>
- * Represents a guest's booking request.
+ * Reservation - Represents a booking request
  */
 record Reservation(String guestName, String roomType) {
+}
 
-    public void display() {
-        System.out.println("Guest: " + guestName + " | Requested: " + roomType);
+/**
+ * BookingRequestQueue - FIFO Queue
+ */
+class BookingRequestQueue {
+    private final Queue<Reservation> queue = new LinkedList<>();
+
+    public void addRequest(Reservation r) {
+        queue.offer(r);
+    }
+
+    public Reservation getNextRequest() {
+        return queue.poll(); // removes from queue (FIFO)
+    }
+
+    public boolean isEmpty() {
+        return queue.isEmpty();
     }
 }
 
 /**
- * BookingRequestQueue
- * <p>
- * Handles incoming booking requests using FIFO queue.
+ * RoomInventory - Centralized availability
  */
-class BookingRequestQueue {
+class RoomInventory {
+    private final Map<String, Integer> inventory = new HashMap<>();
 
-    private final Queue<Reservation> queue;
-
-    public BookingRequestQueue() {
-        queue = new LinkedList<>();
+    public RoomInventory() {
+        inventory.put("Single Room", 2);
+        inventory.put("Double Room", 1);
+        inventory.put("Suite Room", 1);
     }
 
-    // Add request to queue
-    public void addRequest(Reservation reservation) {
-        queue.offer(reservation); // FIFO insertion
-        System.out.println("Request added for " + reservation.guestName());
+    public int getAvailability(String roomType) {
+        return inventory.getOrDefault(roomType, 0);
     }
 
-    // View next request (without removing)
-    public Reservation peekNext() {
-        return queue.peek();
+    public void decrement(String roomType) {
+        inventory.put(roomType, getAvailability(roomType) - 1);
     }
 
-    // Display all queued requests
-    public void displayQueue() {
-        System.out.println("\n===== BOOKING REQUEST QUEUE =====");
+    public void displayInventory() {
+        System.out.println("\nCurrent Inventory:");
+        for (String key : inventory.keySet()) {
+            System.out.println(key + " -> " + inventory.get(key));
+        }
+    }
+}
 
-        for (Reservation r : queue) {
-            r.display();
+/**
+ * BookingService - Handles allocation safely
+ */
+class BookingService {
+
+    private final RoomInventory inventory;
+
+    // Prevent duplicate room IDs
+    private final Set<String> allocatedRoomIds = new HashSet<>();
+
+    // Track room type -> allocated IDs
+    private final Map<String, Set<String>> allocationMap = new HashMap<>();
+
+    // Counter for unique ID generation
+    private int roomCounter = 1;
+
+    public BookingService(RoomInventory inventory) {
+        this.inventory = inventory;
+    }
+
+    public void processBooking(Reservation r) {
+
+        String type = r.roomType();
+
+        System.out.println("\nProcessing request for " + r.guestName());
+
+        // Check availability
+        if (inventory.getAvailability(type) <= 0) {
+            System.out.println("❌ No rooms available for " + type);
+            return;
         }
 
-        System.out.println("=================================");
+        // Generate unique room ID
+        String roomId = type.replace(" ", "").substring(0, 2).toUpperCase() + roomCounter++;
+
+        // Ensure uniqueness (Set check)
+        if (allocatedRoomIds.contains(roomId)) {
+            System.out.println("⚠️ Duplicate ID detected! Allocation failed.");
+            return;
+        }
+
+        // Allocate room (atomic step)
+        allocatedRoomIds.add(roomId);
+
+        allocationMap.putIfAbsent(type, new HashSet<>());
+        allocationMap.get(type).add(roomId);
+
+        // Update inventory immediately
+        inventory.decrement(type);
+
+        // Confirm booking
+        System.out.println("✅ Booking Confirmed!");
+        System.out.println("Guest: " + r.guestName());
+        System.out.println("Room Type: " + type);
+        System.out.println("Assigned Room ID: " + roomId);
+    }
+
+    public void displayAllocations() {
+        System.out.println("\n===== ALLOCATED ROOMS =====");
+        for (String type : allocationMap.keySet()) {
+            System.out.println(type + " -> " + allocationMap.get(type));
+        }
+        System.out.println("===========================");
     }
 }
 
@@ -56,22 +126,26 @@ public class HotelBookingApp {
 
     public static void main(String[] args) {
 
-        // Initialize queue system
-        BookingRequestQueue requestQueue = new BookingRequestQueue();
+        // Initialize components
+        RoomInventory inventory = new RoomInventory();
+        BookingRequestQueue queue = new BookingRequestQueue();
+        BookingService bookingService = new BookingService(inventory);
 
-        // Guests submit booking requests
-        requestQueue.addRequest(new Reservation("Swarali", "Single Room"));
-        requestQueue.addRequest(new Reservation("Aditya", "Double Room"));
-        requestQueue.addRequest(new Reservation("Krish", "Suite Room"));
-        requestQueue.addRequest(new Reservation("Dishaa", "Single Room"));
+        // Add requests (FIFO)
+        queue.addRequest(new Reservation("Swarali", "Single Room"));
+        queue.addRequest(new Reservation("Aditya", "Single Room"));
+        queue.addRequest(new Reservation("Krish", "Single Room")); // should fail
+        queue.addRequest(new Reservation("Shaurya", "Suite Room"));
 
-        // Display queue (arrival order preserved)
-        requestQueue.displayQueue();
+        // Process queue
+        while (!queue.isEmpty()) {
+            Reservation r = queue.getNextRequest();
+            bookingService.processBooking(r);
+        }
 
-        // Peek next request (FIFO check)
-        System.out.println("\nNext to be processed:");
-        requestQueue.peekNext().display();
-
-        // NOTE: No inventory updates here ✅
+        // Final state
+        bookingService.displayAllocations();
+        inventory.displayInventory();
     }
+}
 }
